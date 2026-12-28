@@ -118,7 +118,21 @@
   };
 
   // ---------- staff PIN ----------
+  // After signing in, the device keeps its own key (from ops_verify) instead of the PIN.
+  // Ops.pin holds that key and is sent wherever the database expects a PIN.
   var dlg = null, pending = null;
+  function isKey(v) { return /^dt_/.test(v || ""); }
+  function keep(key, role) {
+    Ops.pin = key; Ops.role = role;
+    try { localStorage.setItem(PIN_KEY, key); localStorage.setItem(ROLE_KEY, role); } catch (e) {}
+  }
+  // Sign in again with a new PIN (used when the owner changes their own PIN).
+  Ops.signIn = async function (pin) {
+    keep(pin, Ops.role);
+    await Ops.checkSavedPin();
+  };
+  // The server rejected this key. Ignore late answers about a key we've already replaced.
+  function rejected(key) { if (Ops.pin === key) Ops.lock(); }
   function buildPinDialog() {
     dlg = document.createElement("dialog");
     dlg.className = "pin";
@@ -134,9 +148,8 @@
       err.textContent = "Checking…";
       var res = await Ops.sb.rpc("ops_verify", { p_pin: v });
       if (res.error) { err.textContent = "Couldn’t reach the server. Check your connection."; return; }
-      if (!res.data.ok) { err.textContent = res.data.error === "locked" ? "Too many wrong PINs. Try again in 5 minutes." : "Wrong PIN."; return; }
-      Ops.pin = v; Ops.role = res.data.role || "volunteer";
-      try { localStorage.setItem(PIN_KEY, v); localStorage.setItem(ROLE_KEY, Ops.role); } catch (e2) {}
+      if (!res.data.ok) { err.textContent = res.data.error === "locked" ? MESSAGES.locked : "Wrong PIN."; return; }
+      keep(res.data.token || v, res.data.role || "volunteer");
       dlg.close();
       Ops.updateLock();
       var act = pending; pending = null;
@@ -155,6 +168,7 @@
   };
   Ops.guard = function (fn) { if (Ops.unlocked()) fn(); else Ops.askPin(fn); };
   Ops.lock = function () {
+    if (isKey(Ops.pin) && Ops.sb) Ops.sb.rpc("ops_sign_out", { p_pin: Ops.pin }).then(function () {}, function () {});
     Ops.pin = null; Ops.role = null;
     try { localStorage.removeItem(PIN_KEY); localStorage.removeItem(ROLE_KEY); } catch (e) {}
     Ops.updateLock();
@@ -176,9 +190,10 @@
   // Re-check the saved PIN's level with the server (PINs can be changed by the owner).
   Ops.checkSavedPin = async function () {
     if (!Ops.pin || !Ops.sb) return;
-    var res = await Ops.sb.rpc("ops_verify", { p_pin: Ops.pin });
-    if (!res.data) return;
-    if (!res.data.ok) { if (res.data.error === "bad_pin") Ops.lock(); return; }
+    var used = Ops.pin, res = await Ops.sb.rpc("ops_verify", { p_pin: used });
+    if (!res.data || Ops.pin !== used) return;
+    if (!res.data.ok) { if (res.data.error === "bad_pin") rejected(used); return; }
+    if (res.data.token) keep(res.data.token, Ops.role);   // signed in before device keys existed
     if (res.data.role !== Ops.role) {
       Ops.role = res.data.role;
       try { localStorage.setItem(ROLE_KEY, Ops.role); } catch (e) {}
@@ -187,7 +202,7 @@
   };
 
   var MESSAGES = {
-    locked: "Too many wrong PINs on this hub. Wait 5 minutes.",
+    locked: "Too many wrong PINs on this network. Wait 5 minutes, or switch between Wi-Fi and mobile data.",
     empty: "That needs a name or description.",
     name_taken: "There’s already a team with that name.",
     pin_too_short: "The new PIN needs at least 4 characters.",
@@ -196,10 +211,10 @@
   };
   // Call a PIN-protected database function. Throws an Error with a readable message.
   Ops.rpc = async function (name, args) {
-    var res = await Ops.sb.rpc(name, Object.assign({ p_pin: Ops.pin }, args || {}));
+    var used = Ops.pin, res = await Ops.sb.rpc(name, Object.assign({ p_pin: used }, args || {}));
     if (res.error) throw new Error("Couldn’t save. Check your connection and try again.");
     if (!res.data.ok) {
-      if (res.data.error === "bad_pin") { Ops.lock(); throw new Error("Your PIN has changed. Enter the new PIN to keep going."); }
+      if (res.data.error === "bad_pin") { rejected(used); throw new Error("Your PIN has changed. Enter the new PIN to keep going."); }
       throw new Error(MESSAGES[res.data.error] || ("That didn’t go through (" + res.data.error + ")."));
     }
     return res.data;
@@ -214,9 +229,9 @@
       if (busy || !Ops.unlocked() || (document.hidden && !force)) return;
       busy = true;
       try {
-        var res = await Ops.sb.rpc("ops_version", { p_pin: Ops.pin, p_scope: scope });
+        var used = Ops.pin, res = await Ops.sb.rpc("ops_version", { p_pin: used, p_scope: scope });
         if (res.error) throw res.error;
-        if (!res.data.ok) { if (res.data.error === "bad_pin") Ops.lock(); Ops.setConn(false, "Locked"); return; }
+        if (!res.data.ok) { if (res.data.error === "bad_pin") rejected(used); Ops.setConn(false, "Locked"); return; }
         Ops.setConn(true, "Live");
         if (force || res.data.v !== last) { last = res.data.v; await onChange(); }
       } catch (e) { Ops.setConn(false, "Offline, retrying…"); }
