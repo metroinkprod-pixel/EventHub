@@ -467,7 +467,7 @@
         if (!v) return;
         try {
           await O.rpc("ops_change_pin", { p_role: role, p_new_pin: v });
-          if (role === "owner") { O.pin = v; try { localStorage.setItem("ops-pin", v); } catch (x) {} }
+          if (role === "owner") await O.signIn(v);
           O.toast(role.charAt(0).toUpperCase() + role.slice(1) + " PIN set"); f.reset(); loadPinStatus();
         } catch (err) { O.toast(err.message); }
       };
