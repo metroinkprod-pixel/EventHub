@@ -75,8 +75,8 @@ module.exports = async function (req, res) {
         phase: phase,
         phaseStyle: getPhaseStyle(phase),
         phaseOrder: s.phaseGroup.phase.phaseOrder || 0,
-        team1: { name: r1 ? r1.teamName : t1.entrant.name, players: r1 ? r1.players : [], score: score(t1) },
-        team2: { name: r2 ? r2.teamName : t2.entrant.name, players: r2 ? r2.players : [], score: score(t2) }
+        team1: { id: String(t1.entrant.id), name: r1 ? r1.teamName : t1.entrant.name, players: r1 ? r1.players : [], score: score(t1) },
+        team2: { id: String(t2.entrant.id), name: r2 ? r2.teamName : t2.entrant.name, players: r2 ? r2.players : [], score: score(t2) }
       };
     });
     // Short shared cache so many screens don't each hit start.gg.

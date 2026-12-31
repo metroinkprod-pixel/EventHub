@@ -64,4 +64,7 @@ async function getRoster(force) {
   return rosterCache;
 }
 
-module.exports = { gql, getRoster };
+// True when start.gg was unreachable and this is the saved data/roster.json.
+function isSavedCopy(roster) { return roster === fileRoster; }
+
+module.exports = { gql, getRoster, isSavedCopy };

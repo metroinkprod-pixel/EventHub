@@ -128,21 +128,21 @@
 
   // ---------- "Log in" box: pick your team (no password) or event support (PIN) ----------
   function esc(x) { return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function setTeam(name) {
-    try { if (name) localStorage.setItem("my-team", name); else localStorage.removeItem("my-team"); } catch (e) {}
+  function setTeam(t) {
+    try {
+      if (t) { localStorage.setItem("my-team", t.name); localStorage.setItem("my-team-id", t.id); }
+      else { localStorage.removeItem("my-team"); localStorage.removeItem("my-team-id"); }
+      localStorage.removeItem("team-list");
+    } catch (e) {}
     sync();
     try { window.dispatchEvent(new CustomEvent("my-team-change")); } catch (e) {}
   }
-  // Team names come from the Casters page (names only; see supabase/team-picker.sql).
+  // Teams come straight from the start.gg event (api/teams.js).
   async function loadTeams() {
-    if (!window.HUB) await load("/site-config.js");
-    var c = (window.HUB && HUB.ops) || {};
-    var r = await fetch(String(c.SUPABASE_URL).replace(/\/$/, "") + "/rest/v1/rpc/ops_public_teams", {
-      method: "POST", headers: { apikey: c.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
+    var r = await fetch("/api/teams");
     if (!r.ok) throw new Error("teams");
     var list = await r.json();
     if (!Array.isArray(list)) throw new Error("teams");
-    try { localStorage.setItem("team-list", JSON.stringify(list)); } catch (e) {}   // lets the bottom bar tell similar names apart
     return list;
   }
   var box = null;
@@ -157,7 +157,7 @@
         var d = b.dataset.do;
         if (d === "close") box.close();
         else if (d === "team") teamView();
-        else if (d === "leave") { setTeam(""); home(); }
+        else if (d === "leave") { setTeam(null); home(); }
         else if (d === "staff") { box.close(); staffLogIn(); }
         else if (d === "staff-out") { box.close(); staffLogOut(); }
       };
@@ -184,10 +184,10 @@
     catch (e) { if (box.firstChild === view) box.innerHTML = "<h2>Pick your team</h2><p>Couldn’t load the teams. Check your connection and try again.</p>" + buttons + '<button type="button" class="btn primary" data-do="team">Try again</button></div>'; return; }
     if (box.firstChild !== view) return;                     // closed or moved on while loading
     if (!list.length) { box.innerHTML = "<h2>Pick your team</h2><p>The team list isn’t up yet. Check back closer to the event.</p>" + buttons + "</div>"; return; }
-    var cur = get("my-team");
+    var cur = get("my-team-id");
     box.innerHTML = '<form><h2>Pick your team</h2><p>This phone will remember it. The bar at the bottom shows your station when your match is ready.</p>' +
       '<select aria-label="Your team" required><option value="">Choose your team</option>' +
-      list.map(function (t) { return "<option" + (t === cur ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + "</select>" +
+      list.map(function (t) { return "<option" + (t.id === cur ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + "</select>" +
       buttons + '<button class="btn primary">Save</button></div></form>';
     box.querySelector("form").onsubmit = function (e) {
       e.preventDefault();

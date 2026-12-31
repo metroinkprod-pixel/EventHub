@@ -53,22 +53,15 @@
   function esc(x) { return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   // ---------- this device's team ----------
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function norm(s) { s = String(s || "").toLowerCase(); return s.replace(/[^\p{L}\p{N}]/gu, "") || s.trim(); }
-  // My team's set that has a station. Exact name first; then a near match ("Squids" / "Team Squids"),
-  // but never one that is really another team on the list.
+  // My team's set that has a station, matched by its start.gg ID.
   function mySet(sets) {
-    var me = norm(get("my-team")); if (!me) return null;
-    var on = sets.filter(function (x) { return x.station != null; }), known = [];
-    try { known = JSON.parse(get("team-list") || "[]").map(norm); } catch (e) {}
-    function find(test) {
-      var hits = [];
-      on.forEach(function (x) { [["team1", "team2"], ["team2", "team1"]].forEach(function (p) { if (test(norm(x[p[0]].name))) hits.push({ set: x, me: x[p[0]], them: x[p[1]] }); }); });
-      return hits.sort(function (a, b) { return (b.set.state === "in_progress") - (a.set.state === "in_progress"); });
-    }
-    var exact = find(function (n) { return n === me; });
-    if (exact.length) return exact[0];
-    var near = find(function (n) { return Math.min(n.length, me.length) >= 5 && (n.indexOf(me) >= 0 || me.indexOf(n) >= 0) && known.indexOf(n) < 0; });
-    return near.length && near.every(function (h) { return norm(h.me.name) === norm(near[0].me.name); }) ? near[0] : null;
+    var me = get("my-team-id"), hits = []; if (!me) return null;
+    sets.forEach(function (x) {
+      if (x.station == null) return;
+      if (String(x.team1.id) === me) hits.push({ set: x, me: x.team1, them: x.team2 });
+      else if (String(x.team2.id) === me) hits.push({ set: x, me: x.team2, them: x.team1 });
+    });
+    return hits.find(function (h) { return h.set.state === "in_progress"; }) || hits[0] || null;
   }
   function link(href, label, out) {
     if (href) bar.href = href; else bar.removeAttribute("href");
@@ -89,7 +82,7 @@
   var OFF = "No match currently on stream", UNKNOWN = stream ? "Watch the stream" : "Stream info isn’t available right now";
   var lastGood = 0;
   async function tick() {
-    if (document.hidden || (getComputedStyle(bar).display === "none" && !get("my-team"))) return;
+    if (document.hidden || (getComputedStyle(bar).display === "none" && !get("my-team-id"))) return;
     try {
       var r = await fetch("/api/bracket");
       if (!r.ok) throw 0;
@@ -120,7 +113,7 @@
     try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
   }
   window.addEventListener("my-team-change", tick);
-  window.addEventListener("storage", function (e) { if (e.key === "my-team") tick(); });
+  window.addEventListener("storage", function (e) { if (e.key === "my-team-id") tick(); });
   document.body.classList.add("has-onstream");
   show("unknown", UNKNOWN);
   window.addEventListener("resize", function () { if (!lastGood) tick(); });   // stations page: the bar only exists on phones

@@ -937,14 +937,6 @@ grant execute on function public.ops_casters_list to anon, authenticated;
 grant execute on function public.ops_casters_reset to anon, authenticated;
 grant execute on function public.ops_casters_version to anon, authenticated;
 
--- Team names only, for the public team picker (same as team-picker.sql)
-create or replace function public.ops_public_teams()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(trim(name) order by lower(trim(name))), '[]'::jsonb) from ops_caster_teams where trim(name) <> ''
-$$;
-revoke all on function public.ops_public_teams() from public;
-grant execute on function public.ops_public_teams() to anon, authenticated;
-
 -- ---------------------------------------------------------------------
 --  Who can call what
 -- ---------------------------------------------------------------------

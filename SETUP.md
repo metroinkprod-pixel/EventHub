@@ -155,4 +155,4 @@ Every page uses one font, the station board's bold Arial/Helvetica look. To chan
 - **Sign everyone out of a level**: change or turn off that PIN in Run of show → Tools → PINs.
 - **Change the PIN**: Run of show → Tools → Change staff PIN.
 - **Database changed by hand?** Run `supabase/export-live-setup.sql` and save the result, so the setup files here stay in step with the live database. `supabase/check-setup.sql` confirms staff data is private.
-- **Team log-in**: attendees tap Log in > I'm on a team and pick from the teams imported on the Casters page (run `supabase/team-picker.sql` once). Team names there should match start.gg. When a set gets a station on start.gg, their bottom bar switches to "YOUR MATCH".
+- **Team log-in**: attendees tap Log in > I'm on a team and pick from the teams entered in the start.gg event (`EVENT_ID`). When a set gets a station on start.gg, their bottom bar switches to "YOUR MATCH". New entries can take about 10 minutes to appear.
