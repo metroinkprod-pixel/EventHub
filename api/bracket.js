@@ -4,10 +4,11 @@ const { gql, getRoster } = require('./_startgg');
 // Trimmed query (no nested team members) to stay under start.gg's object limit;
 // players come from the cached roster instead.
 const QUERY = `
+  # states: 1 = not started, 2 = in progress, 6 = called
   query EventSets($eventId: ID!) {
     event(id: $eventId) {
       name
-      sets(perPage: 40, filters: { state: [1, 2] }) {
+      sets(perPage: 40, filters: { state: [1, 2, 6] }) {
         nodes {
           id
           state

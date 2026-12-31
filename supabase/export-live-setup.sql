@@ -12,6 +12,8 @@ select concat_ws(E'\n\n',
     where n.nspname = 'public' and c.relkind = 'r'),
   (select string_agg(format('-- RULE %s.%s: %s', conrelid::regclass, conname, pg_get_constraintdef(oid)), E'\n' order by conrelid::regclass::text, conname)
      from pg_constraint where connamespace = 'public'::regnamespace and conrelid <> 0),
+  (select string_agg(format('-- ACCESS %s: row security %s, anon can read %s', relname, relrowsecurity, has_table_privilege('anon', oid, 'select')), E'\n' order by relname)
+     from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'),
   (select string_agg('-- INDEX ' || indexdef, E'\n' order by indexname) from pg_indexes where schemaname = 'public'),
   (select string_agg(format('-- POLICY %s.%s: %s to %s using %s check %s', tablename, policyname, cmd, roles, qual, with_check), E'\n')
      from pg_policies where schemaname = 'public'),

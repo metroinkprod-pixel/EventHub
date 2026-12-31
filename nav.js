@@ -1,4 +1,4 @@
-// Shared hub navigation with Log in / Log out on the right. Add to any page with:
+// Shared hub navigation with Log in on the right (pick your team, or a PIN for event support). Add to any page with:
 //   <script src="/nav.js"></script>   (just before </body>)
 // Add data-hubnav="off" to <html> to hide it (e.g. on a TV display).
 // Staff links only show on devices that have entered a PIN, and only the ones
@@ -42,7 +42,14 @@
     "border:1px solid var(--t-line,#26324a);background:none;color:var(--t-ink,#fff)}" +
     ".hubnav .auth:hover{border-color:var(--t-accent,#fff)}" +
     ".hubnav .auth.on{color:var(--t-muted,#b8c4d8)}" +
-    ".hubnav .auth small{font-size:11px;color:var(--t-warn,#f2b04f);margin-right:6px}" +
+    ".hubnav .auth.on::after,.hubnav .auth.has-team::after{content:' \\25BE'}" +
+    ".hubnav .auth.has-team{max-width:40vw;overflow:hidden;text-overflow:ellipsis;text-transform:none}" +
+    "dialog.acct .choice{display:block;width:100%;text-align:left;font:inherit;cursor:pointer;margin:12px 0 0;padding:12px 14px;border:1px solid var(--t-line,#333);border-radius:" + R + ";background:var(--t-surface-2,#222);color:var(--t-ink,#fff)}" +
+    "dialog.acct .choice:hover{border-color:var(--t-accent,#e8602e)}" +
+    "dialog.acct .choice b,dialog.acct .who b{display:block;overflow-wrap:anywhere}" +
+    "dialog.acct .choice span,dialog.acct .who span{font-size:.85rem;color:var(--t-muted,#aaa)}" +
+    "dialog.acct .who{margin:12px 0 0;padding:12px 14px;border:1px solid var(--t-line,#333);border-radius:" + R + "}" +
+    "dialog.acct select{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border-radius:" + R + ";border:1px solid var(--t-line,#333);background:var(--t-bg,#111);color:var(--t-ink,#fff)}" +
     // PIN dialog, so it looks the same on every page
     "dialog.pin{margin:auto;box-sizing:border-box;border:1px solid var(--t-line,#333);border-radius:var(--t-radius,10px);background:var(--t-surface,#1b1b1b);color:var(--t-ink,#fff);padding:20px;width:min(340px,calc(100% - 32px));font-family:var(--t-font,Arial,sans-serif)}" +
     "dialog.pin::backdrop{background:rgb(0 0 0 / .55)}" +
@@ -86,8 +93,10 @@
     nav.classList.toggle("is-staff", lv > 0);
     links.querySelectorAll("a.staff").forEach(function (a) { a.style.display = lv >= RANK[a.dataset.need] ? "" : "none"; });
     auth.classList.toggle("on", lv > 0);
-    auth.innerHTML = lv > 0 ? "<small>" + (NAMES[get("ops-role")] || "Signed in") + "</small>Log out" : "Log in";
-    auth.title = lv > 0 ? "Log out of the staff tools on this device" : "Staff and volunteers: enter your PIN";
+    var team = get("my-team");
+    auth.classList.toggle("has-team", !lv && !!team);
+    auth.textContent = lv > 0 ? (NAMES[get("ops-role")] || "Signed in") : team || "Log in";
+    auth.title = lv > 0 || team ? "Change your team, or log in or out of event support" : "Pick your team, or enter your PIN for event support";
   }
 
   // Load the staff helpers on pages that don't have them yet (schedule, maps, free play...).
@@ -101,25 +110,95 @@
     await load("/shared/ops.js");
     return window.Ops;
   }
-  auth.onclick = async function () {
-    if (level() > 0) {
-      if (window.Ops) window.Ops.lock();
-      else {
-        try { localStorage.removeItem("ops-pin"); localStorage.removeItem("ops-role"); } catch (e) {}
-        try { window.dispatchEvent(new CustomEvent("ops-lock-change", { detail: { unlocked: false } })); } catch (e) {}
-      }
-      sync();
-      return;
+  function staffLogOut() {
+    if (window.Ops) window.Ops.lock();
+    else {
+      try { localStorage.removeItem("ops-pin"); localStorage.removeItem("ops-role"); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent("ops-lock-change", { detail: { unlocked: false } })); } catch (e) {}
     }
+    sync();
+  }
+  async function staffLogIn() {
     try {
       var O = await ensureOps();
       if (!O || !O.configured) { alert("The staff tools aren’t set up yet (see site-config.js)."); return; }
       O.askPin();
     } catch (e) { alert("Couldn’t load the log-in. Check your connection and try again."); }
-  };
+  }
+
+  // ---------- "Log in" box: pick your team (no password) or event support (PIN) ----------
+  function esc(x) { return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function setTeam(name) {
+    try { if (name) localStorage.setItem("my-team", name); else localStorage.removeItem("my-team"); } catch (e) {}
+    sync();
+    try { window.dispatchEvent(new CustomEvent("my-team-change")); } catch (e) {}
+  }
+  // Team names come from the Casters page (names only; see supabase/team-picker.sql).
+  async function loadTeams() {
+    if (!window.HUB) await load("/site-config.js");
+    var c = (window.HUB && HUB.ops) || {};
+    var r = await fetch(String(c.SUPABASE_URL).replace(/\/$/, "") + "/rest/v1/rpc/ops_public_teams", {
+      method: "POST", headers: { apikey: c.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
+    if (!r.ok) throw new Error("teams");
+    var list = await r.json();
+    if (!Array.isArray(list)) throw new Error("teams");
+    try { localStorage.setItem("team-list", JSON.stringify(list)); } catch (e) {}   // lets the bottom bar tell similar names apart
+    return list;
+  }
+  var box = null;
+  function openBox() {
+    if (!box) {
+      box = document.createElement("dialog");
+      box.className = "pin acct";
+      box.setAttribute("aria-label", "Log in");
+      document.body.appendChild(box);
+      box.onclick = function (e) {
+        var b = e.target.closest("[data-do]"); if (!b) return;
+        var d = b.dataset.do;
+        if (d === "close") box.close();
+        else if (d === "team") teamView();
+        else if (d === "leave") { setTeam(""); home(); }
+        else if (d === "staff") { box.close(); staffLogIn(); }
+        else if (d === "staff-out") { box.close(); staffLogOut(); }
+      };
+    }
+    home();
+    if (!box.open) box.showModal();
+  }
+  function home() {
+    var team = get("my-team"), lv = level();
+    var html = "<h2>" + (team || lv ? "Your log-in" : "Log in") + "</h2>";
+    html += team
+      ? '<div class="who"><span>Your team</span><b>' + esc(team) + '</b><div class="row"><button type="button" class="btn" data-do="team">Change</button><button type="button" class="btn" data-do="leave">Remove</button></div></div>'
+      : '<button type="button" class="choice" data-do="team"><b>I’m on a team</b><span>See your station when your match is ready. No password.</span></button>';
+    html += lv
+      ? '<div class="who"><span>Event support</span><b>' + (NAMES[get("ops-role")] || "Signed in") + '</b><div class="row"><button type="button" class="btn" data-do="staff-out">Log out</button></div></div>'
+      : '<button type="button" class="choice" data-do="staff"><b>Event support</b><span>Staff, volunteers and commentators. Needs a PIN.</span></button>';
+    box.innerHTML = html + '<div class="row"><button type="button" class="btn" data-do="close">Close</button></div>';
+  }
+  async function teamView() {
+    var buttons = '<div class="row"><button type="button" class="btn" data-do="close">Cancel</button>';
+    box.innerHTML = "<h2>Pick your team</h2><p>Loading teams…</p>" + buttons + "</div>";
+    var list, view = box.firstChild;
+    try { list = await loadTeams(); }
+    catch (e) { if (box.firstChild === view) box.innerHTML = "<h2>Pick your team</h2><p>Couldn’t load the teams. Check your connection and try again.</p>" + buttons + '<button type="button" class="btn primary" data-do="team">Try again</button></div>'; return; }
+    if (box.firstChild !== view) return;                     // closed or moved on while loading
+    if (!list.length) { box.innerHTML = "<h2>Pick your team</h2><p>The team list isn’t up yet. Check back closer to the event.</p>" + buttons + "</div>"; return; }
+    var cur = get("my-team");
+    box.innerHTML = '<form><h2>Pick your team</h2><p>This phone will remember it. The bar at the bottom shows your station when your match is ready.</p>' +
+      '<select aria-label="Your team" required><option value="">Choose your team</option>' +
+      list.map(function (t) { return "<option" + (t === cur ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + "</select>" +
+      buttons + '<button class="btn primary">Save</button></div></form>';
+    box.querySelector("form").onsubmit = function (e) {
+      e.preventDefault();
+      var i = box.querySelector("select").selectedIndex;
+      if (i > 0) { setTeam(list[i - 1]); box.close(); }
+    };
+  }
+  auth.onclick = openBox;
 
   sync();
   window.addEventListener("ops-lock-change", sync);
-  window.addEventListener("storage", function (e) { if (e.key === "ops-pin" || e.key === "ops-role") sync(); });
+  window.addEventListener("storage", function (e) { if (e.key === "ops-pin" || e.key === "ops-role" || e.key === "my-team") sync(); });
   document.body.insertBefore(nav, document.body.firstChild);
 })();

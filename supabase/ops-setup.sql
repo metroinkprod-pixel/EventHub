@@ -362,13 +362,17 @@ begin
   return jsonb_build_object('ok', true, 'count', n);
 end $$;
 
-create or replace function public.ops_ros_reset(p_pin text, p_mode text)
-returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+CREATE OR REPLACE FUNCTION public.ops_ros_reset(p_pin text, p_mode text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
 declare r text := ops__need(p_pin, 'owner');
 begin
   if r <> 'ok' then return ops__err(r); end if;
   if p_mode = 'statuses' then update ops_ros set status = 'todo', updated_at = now() where status <> 'todo';
-  elsif p_mode = 'everything' then delete from ops_ros;
+  elsif p_mode = 'everything' then delete from ops_ros where true;
   else return ops__err('bad_mode'); end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -485,15 +489,19 @@ end $$;
 -- p_teams: [{name, grp, captain, contact, switch2, notes, paid, players: ["a","b",...]}]
 -- p_mode 'merge'  : adds new teams, fills in details and missing players on existing ones (matched by name). Keeps check-ins.
 -- p_mode 'replace': deletes all teams and players first.
-create or replace function public.ops_teams_import(p_pin text, p_teams jsonb, p_mode text, p_source text default 'sheet')
-returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+CREATE OR REPLACE FUNCTION public.ops_teams_import(p_pin text, p_teams jsonb, p_mode text, p_source text DEFAULT 'sheet'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
 declare r text := ops__need(p_pin, 'staff'); x jsonb; pn text; t ops_teams; added int := 0; updated int := 0; base int;
 begin
   if r <> 'ok' then return ops__err(r); end if;
   if jsonb_typeof(p_teams) <> 'array' then return ops__err('bad_rows'); end if;
   if p_mode = 'replace' then
     r := ops__need(p_pin, 'owner'); if r <> 'ok' then return ops__err(r); end if;
-    delete from ops_teams;
+    delete from ops_teams where true;
   end if;
   select coalesce(max(sort), 0) into base from ops_teams;
   for x in select * from jsonb_array_elements(p_teams) loop
@@ -531,15 +539,19 @@ begin
   return jsonb_build_object('ok', true, 'added', added, 'updated', updated);
 end $$;
 
-create or replace function public.ops_checkin_reset(p_pin text, p_mode text)
-returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+CREATE OR REPLACE FUNCTION public.ops_checkin_reset(p_pin text, p_mode text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
 declare r text := ops__need(p_pin, 'owner');
 begin
   if r <> 'ok' then return ops__err(r); end if;
   if p_mode = 'statuses' then
-    update ops_teams set status = 'expected', checked_in_at = null, updated_at = now();
-    update ops_players set present = false, updated_at = now();
-  elsif p_mode = 'everything' then delete from ops_teams;
+    update ops_teams set status = 'expected', checked_in_at = null, updated_at = now() where true;
+    update ops_players set present = false, updated_at = now() where true;
+  elsif p_mode = 'everything' then delete from ops_teams where true;
   else return ops__err('bad_mode'); end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -556,19 +568,28 @@ begin
     'rows', coalesce((select jsonb_agg(to_jsonb(x) order by x.sort) from ops_ros x), '[]'::jsonb));
 end $$;
 
-create or replace function public.ops_checkin_list(p_pin text)
-returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+CREATE OR REPLACE FUNCTION public.ops_checkin_list(p_pin text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
 declare r text := ops__need(p_pin, 'volunteer');
 begin
   if r <> 'ok' then return ops__err(r); end if;
   return jsonb_build_object('ok', true,
     'teams',   coalesce((select jsonb_agg(to_jsonb(t) order by t.sort) from ops_teams t), '[]'::jsonb),
-    'players', coalesce((select jsonb_agg(to_jsonb(p) order by p.sort) from ops_players p), '[]'::jsonb));
+    'players', coalesce((select jsonb_agg(to_jsonb(p) order by p.sort) from ops_players p), '[]'::jsonb),
+    'attendees', coalesce((select jsonb_agg(to_jsonb(a) order by a.sort) from ops_attendees a), '[]'::jsonb));
 end $$;
 
 -- Cheap "has anything changed?" check the pages poll every few seconds.
-create or replace function public.ops_version(p_pin text, p_scope text)
-returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+CREATE OR REPLACE FUNCTION public.ops_version(p_pin text, p_scope text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
 declare r text := ops__need(p_pin, 'volunteer'); v text;
 begin
   if r <> 'ok' then return ops__err(r); end if;
@@ -576,7 +597,8 @@ begin
     select count(*) || '/' || coalesce(max(updated_at)::text, '') into v from ops_ros;
   else
     select (select count(*) || '/' || coalesce(max(updated_at)::text, '') from ops_teams) || '|' ||
-           (select count(*) || '/' || coalesce(max(updated_at)::text, '') from ops_players) into v;
+           (select count(*) || '/' || coalesce(max(updated_at)::text, '') from ops_players) || '|' ||
+           (select count(*) || '/' || coalesce(max(updated_at)::text, '') from ops_attendees) into v;
   end if;
   return jsonb_build_object('ok', true, 'v', v);
 end $$;
@@ -639,6 +661,291 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+--  Front desk attendees + commentator info
+-- ---------------------------------------------------------------------
+create table if not exists public.ops_attendees (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null,
+  kind          text not null default 'competitor' check (kind in ('competitor', 'spectator')),
+  team          text not null default '',
+  contact       text not null default '',
+  notes         text not null default '',
+  checked_in    boolean not null default false,
+  checked_in_at timestamptz,
+  source        text not null default 'manual',
+  sort          int not null default 0,
+  updated_at    timestamptz not null default now(),
+  switch2       text not null default ''      -- '', 'bringing', 'needs', 'lent', 'none'
+);
+create index if not exists ops_attendees_name on public.ops_attendees (lower(name));
+
+create table if not exists public.ops_caster_teams (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null,
+  avg_place  text not null default '',
+  newcomers  text not null default '',
+  fun_fact   text not null default '',
+  players    jsonb not null default '[]',     -- [{name, weapon, role, pronouns}]
+  sort       int not null default 0,
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists ops_caster_teams_name on public.ops_caster_teams (lower(trim(name)));
+alter table public.ops_attendees    enable row level security;
+alter table public.ops_caster_teams enable row level security;
+revoke all on public.ops_attendees, public.ops_caster_teams from anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.ops_attendee_checkin(p_pin text, p_id uuid, p_in boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'volunteer'); a ops_attendees;
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  update ops_attendees set checked_in = coalesce(p_in, true),
+         checked_in_at = case when coalesce(p_in, true) then coalesce(checked_in_at, now()) else null end, updated_at = now()
+   where id = p_id returning * into a;
+  if a.id is null then return ops__err('not_found'); end if;
+  if a.kind = 'competitor' then
+    update ops_players p set present = coalesce(p_in, true), updated_at = now()
+     where lower(trim(p.name)) = lower(trim(a.name))
+       and (a.team = '' or p.team_id in (select id from ops_teams where lower(name) = lower(a.team)));
+  end if;
+  return jsonb_build_object('ok', true, 'attendee', to_jsonb(a));
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_attendee_delete(p_pin text, p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'staff');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  delete from ops_attendees where id = p_id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_attendee_save(p_pin text, p jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'volunteer'); v_id uuid := nullif(p->>'id', '')::uuid; a ops_attendees; v_name text := trim(coalesce(p->>'name', ''));
+        v_sw text := case when p->>'switch2' in ('', 'bringing', 'needs', 'lent', 'none') then p->>'switch2' else null end;
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  if v_id is null then
+    if v_name = '' then return ops__err('empty'); end if;
+    insert into ops_attendees (name, kind, team, contact, notes, switch2, checked_in, checked_in_at, source, sort)
+    values (left(v_name, 80), case when p->>'kind' = 'spectator' then 'spectator' else 'competitor' end,
+            left(coalesce(p->>'team', ''), 80), left(coalesce(p->>'contact', ''), 120), left(coalesce(p->>'notes', ''), 500), coalesce(v_sw, ''),
+            coalesce((p->>'checked_in')::boolean, false), case when coalesce((p->>'checked_in')::boolean, false) then now() end,
+            case when p->>'source' = 'walkup' then 'walkup' else 'manual' end,
+            (select coalesce(max(sort), 0) + 1 from ops_attendees))
+    returning * into a;
+  else
+    if exists (select 1 from jsonb_object_keys(p) k where k not in ('id', 'notes', 'switch2')) then
+      r := ops__need(p_pin, 'staff'); if r <> 'ok' then return ops__err(r); end if;
+    end if;
+    update ops_attendees set
+      name    = case when p ? 'name' and v_name <> '' then left(v_name, 80) else name end,
+      kind    = case when p ? 'kind' then case when p->>'kind' = 'spectator' then 'spectator' else 'competitor' end else kind end,
+      team    = case when p ? 'team' then left(coalesce(p->>'team', ''), 80) else team end,
+      contact = case when p ? 'contact' then left(coalesce(p->>'contact', ''), 120) else contact end,
+      notes   = case when p ? 'notes' then left(coalesce(p->>'notes', ''), 500) else notes end,
+      switch2 = case when p ? 'switch2' and v_sw is not null then v_sw else switch2 end,
+      updated_at = now()
+    where id = v_id returning * into a;
+  end if;
+  return jsonb_build_object('ok', true, 'attendee', to_jsonb(a));
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_attendees_from_teams(p_pin text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'staff'); n int;
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  with ins as (
+    insert into ops_attendees (name, kind, team, source, sort)
+    select p.name, 'competitor', t.name, 'teams', (select coalesce(max(sort), 0) from ops_attendees) + row_number() over (order by t.sort, p.sort)
+      from ops_players p join ops_teams t on t.id = p.team_id
+     where not exists (select 1 from ops_attendees a where lower(trim(a.name)) = lower(trim(p.name)))
+    returning 1)
+  select count(*) into n from ins;
+  return jsonb_build_object('ok', true, 'added', n);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_attendees_import(p_pin text, p_rows jsonb, p_mode text, p_source text DEFAULT 'sheet'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'staff'); x jsonb; added int := 0; updated int := 0; base int; v_id uuid;
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  if jsonb_typeof(p_rows) <> 'array' then return ops__err('bad_rows'); end if;
+  if p_mode = 'replace' then
+    r := ops__need(p_pin, 'owner'); if r <> 'ok' then return ops__err(r); end if;
+    delete from ops_attendees where true;
+  end if;
+  select coalesce(max(sort), 0) into base from ops_attendees;
+  for x in select * from jsonb_array_elements(p_rows) loop
+    continue when trim(coalesce(x->>'name', '')) = '';
+    select id into v_id from ops_attendees where lower(trim(name)) = lower(trim(x->>'name'))
+       and (coalesce(x->>'team', '') = '' or team = '' or lower(team) = lower(x->>'team')) limit 1;
+    if v_id is null then
+      base := base + 1; added := added + 1;
+      insert into ops_attendees (name, kind, team, contact, notes, switch2, source, sort)
+      values (left(trim(x->>'name'), 80), case when x->>'kind' = 'spectator' then 'spectator' else 'competitor' end,
+              left(coalesce(x->>'team', ''), 80), left(coalesce(x->>'contact', ''), 120), left(coalesce(x->>'notes', ''), 500),
+              case when x->>'switch2' in ('bringing', 'needs', 'lent', 'none') then x->>'switch2' else '' end,
+              left(coalesce(p_source, 'sheet'), 20), base);
+    else
+      updated := updated + 1;
+      update ops_attendees set
+        kind    = case when coalesce(x->>'kind', '') in ('competitor', 'spectator') then x->>'kind' else kind end,
+        team    = coalesce(nullif(x->>'team', ''), team),
+        contact = coalesce(nullif(x->>'contact', ''), contact),
+        notes   = coalesce(nullif(x->>'notes', ''), notes),
+        switch2 = case when x->>'switch2' in ('bringing', 'needs', 'lent', 'none') then x->>'switch2' else switch2 end,
+        updated_at = now()
+      where id = v_id;
+    end if;
+    v_id := null;
+  end loop;
+  return jsonb_build_object('ok', true, 'added', added, 'updated', updated);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_attendees_reset(p_pin text, p_mode text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'owner');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  if p_mode = 'statuses' then update ops_attendees set checked_in = false, checked_in_at = null, updated_at = now() where true;
+  elsif p_mode = 'everything' then delete from ops_attendees where true;
+  else return ops__err('bad_mode'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_casters_delete(p_pin text, p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'staff');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  delete from ops_caster_teams where id = p_id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_casters_import(p_pin text, p_rows jsonb, p_mode text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'staff'); x jsonb; added int := 0; updated int := 0; base int; v_id uuid; pl jsonb;
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  if jsonb_typeof(p_rows) <> 'array' then return ops__err('bad_rows'); end if;
+  if p_mode = 'replace' then
+    r := ops__need(p_pin, 'owner'); if r <> 'ok' then return ops__err(r); end if;
+    delete from ops_caster_teams where true;
+  end if;
+  select coalesce(max(sort), 0) into base from ops_caster_teams;
+  for x in select * from jsonb_array_elements(p_rows) loop
+    continue when trim(coalesce(x->>'name', '')) = '';
+    pl := case when jsonb_typeof(x->'players') = 'array' then x->'players' else '[]'::jsonb end;
+    select id into v_id from ops_caster_teams where lower(trim(name)) = lower(trim(x->>'name'));
+    if v_id is null then
+      base := base + 1; added := added + 1;
+      insert into ops_caster_teams (name, avg_place, newcomers, fun_fact, players, sort)
+      values (left(trim(x->>'name'), 80), left(coalesce(x->>'avg_place', ''), 40), left(coalesce(x->>'newcomers', ''), 200),
+              left(coalesce(x->>'fun_fact', ''), 1000), pl, base);
+    else
+      updated := updated + 1;
+      update ops_caster_teams set avg_place = left(coalesce(x->>'avg_place', ''), 40), newcomers = left(coalesce(x->>'newcomers', ''), 200),
+             fun_fact = left(coalesce(x->>'fun_fact', ''), 1000), players = pl, updated_at = now()
+       where id = v_id;
+    end if;
+    v_id := null;
+  end loop;
+  return jsonb_build_object('ok', true, 'added', added, 'updated', updated);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_casters_list(p_pin text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'volunteer');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  return jsonb_build_object('ok', true,
+    'teams', coalesce((select jsonb_agg(to_jsonb(t) order by t.sort, lower(t.name)) from ops_caster_teams t), '[]'::jsonb));
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_casters_reset(p_pin text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'owner');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  delete from ops_caster_teams where true;
+  return jsonb_build_object('ok', true);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.ops_casters_version(p_pin text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $$
+declare r text := ops__need(p_pin, 'volunteer');
+begin
+  if r <> 'ok' then return ops__err(r); end if;
+  return jsonb_build_object('ok', true, 'v', (select count(*) || '/' || coalesce(max(updated_at)::text, '') from ops_caster_teams));
+end $$;
+grant execute on function public.ops_attendee_checkin to anon, authenticated;
+grant execute on function public.ops_attendee_delete to anon, authenticated;
+grant execute on function public.ops_attendee_save to anon, authenticated;
+grant execute on function public.ops_attendees_from_teams to anon, authenticated;
+grant execute on function public.ops_attendees_import to anon, authenticated;
+grant execute on function public.ops_attendees_reset to anon, authenticated;
+grant execute on function public.ops_casters_delete to anon, authenticated;
+grant execute on function public.ops_casters_import to anon, authenticated;
+grant execute on function public.ops_casters_list to anon, authenticated;
+grant execute on function public.ops_casters_reset to anon, authenticated;
+grant execute on function public.ops_casters_version to anon, authenticated;
+
+-- Team names only, for the public team picker (same as team-picker.sql)
+create or replace function public.ops_public_teams()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(trim(name) order by lower(trim(name))), '[]'::jsonb) from ops_caster_teams where trim(name) <> ''
+$$;
+revoke all on function public.ops_public_teams() from public;
+grant execute on function public.ops_public_teams() to anon, authenticated;
+
+-- ---------------------------------------------------------------------
 --  Who can call what
 -- ---------------------------------------------------------------------
 revoke all on function public.ops__ros_fields(public.ops_ros, jsonb) from public, anon, authenticated;
@@ -660,7 +967,7 @@ to anon, authenticated;
 --  tables are taken out of the realtime feed.
 -- ---------------------------------------------------------------------
 do $$ declare t text; begin
-  foreach t in array array['ops_ros', 'ops_teams', 'ops_players'] loop
+  foreach t in array array['ops_ros', 'ops_teams', 'ops_players', 'ops_attendees', 'ops_caster_teams', 'ops_sessions', 'ops_pin_attempts'] loop
     begin execute format('alter publication supabase_realtime drop table public.%I', t);
     exception when others then null; end;
   end loop;

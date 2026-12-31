@@ -70,14 +70,20 @@ async function fetchAndRender() {
 
 // UPDATE STREAM FOOTER
 function updateStreamFooter(sets) {
-  const streamSet = sets.find(function(set) {
+  const mainSets = sets.filter(function(set) {
     return set.station === 'M';
   });
+  const streamSet = mainSets.find(function(set) { return set.state === 'in_progress'; }) || mainSets[0];
+
+  // LIVE only while a match is on the mainstage
+  const badge = document.querySelector('.twitch-badge');
+  badge.textContent = streamSet ? 'LIVE' : 'STREAM';
+  badge.classList.toggle('off', !streamSet);
 
   const onStream = document.querySelector('.on-stream');
 
   if (streamSet) {
-    onStream.textContent = 'ON STREAM: ' + streamSet.team1.name + ' vs ' + streamSet.team2.name + ' — ' + streamSet.round + ' · Station M';
+    onStream.textContent = streamSet.team1.name + ' vs ' + streamSet.team2.name + ' — ' + streamSet.round;
   } else {
     onStream.textContent = 'No match currently on stream';
   }

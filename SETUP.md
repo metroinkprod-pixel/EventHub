@@ -120,6 +120,7 @@ There are three PINs. The owner sets them in **Run of show → Tools → PINs**.
 - The levels are enforced by the database, not just hidden on the page.
 - Volunteers pick their own name in **My shifts**. They can only tick off blocks that have their name on them.
 - **Turn off** a level's PIN in Tools to sign everyone using it out.
+- Have staff and volunteers sign in before doors open. Signed-in devices aren't affected by wrong PINs.
 - Staff and volunteers on shared devices should tap **Lock** when they're done.
 - Staff pages check for changes every 4 seconds, because private data can't use Supabase's realtime feed.
 
@@ -150,5 +151,8 @@ Every page uses one font, the station board's bold Arial/Helvetica look. To chan
 - **“Couldn’t load”**: check the URL/key in `site-config.js` and that `ops-setup.sql` ran without errors.
 - **Status shows “Offline, retrying…”**: the page can't reach Supabase. Check the venue Wi-Fi; it reconnects on its own.
 - **Station board empty**: check `EVENT_ID` and `STARTGG_API_KEY` in Vercel, then redeploy. Sets only show once they’re assigned a station on start.gg, and the event has to be live (see the original README).
-- **Wrong PIN 8 times** locks editing for 5 minutes.
+- **10 wrong PINs in 5 minutes** pauses new sign-ins from that network (usually the whole venue Wi-Fi). Devices already signed in keep working. To sign in anyway, use mobile data. 100 wrong PINs across all networks pauses new sign-ins everywhere.
+- **Sign everyone out of a level**: change or turn off that PIN in Run of show → Tools → PINs.
 - **Change the PIN**: Run of show → Tools → Change staff PIN.
+- **Database changed by hand?** Run `supabase/export-live-setup.sql` and save the result, so the setup files here stay in step with the live database. `supabase/check-setup.sql` confirms staff data is private.
+- **Team log-in**: attendees tap Log in > I'm on a team and pick from the teams imported on the Casters page (run `supabase/team-picker.sql` once). Team names there should match start.gg. When a set gets a station on start.gg, their bottom bar switches to "YOUR MATCH".

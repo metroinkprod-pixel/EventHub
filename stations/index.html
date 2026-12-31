@@ -37,10 +37,10 @@
     <!-- STREAM FOOTER -->
     <footer class="stream-footer">
     <img src="/stations/assets/GG_logo_white(1).png" class="gengame-logo" alt="GenGame Logo" />
-    <div class="twitch-badge">LIVE</div>
+    <div class="twitch-badge off">STREAM</div>
     <span class="twitch-link">twitch.tv/GenGame</span>
     <span class="divider">|</span>
-    <span class="on-stream">ON STREAM: Team Alpha vs Team Beta — Winners Semis · Station 1</span>
+    <span class="on-stream">No match currently on stream</span>
       <a class="bracket-link" id="bracketLink" target="_blank" rel="noopener" hidden></a>
     </footer>
     <script>
@@ -58,5 +58,7 @@
     </script>
     <script src="/stations/script.js"></script>
     <script src="/nav.js"></script>
+    <!-- Phones get the shared stream bar; bigger screens and the TV keep the footer above. -->
+    <script src="/shared/onstream.js"></script>
   </body>
 </html>
